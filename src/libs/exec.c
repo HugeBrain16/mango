@@ -5,6 +5,8 @@ uint8_t exec_key = 0;
 uint32_t exec_call(uint32_t entry) {
     uint32_t ret;
 
+    exec_key = 0;
+
     __asm__ volatile(
         "push %%ebx\n"
         "push %%esi\n"
