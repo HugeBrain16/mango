@@ -21,8 +21,6 @@
 #include "desktop.h"
 #include "media.h"
 #include "modules.h"
-#include "exec.h"
-#include "paging.h"
 #include <external/spng/spng.h>
 
 #define MINIMP3_NO_SIMD
@@ -419,7 +417,6 @@ static int command_copyfile(int argc, char *argv[]) {
     }
 
     int exit = 0;
-    char *data = NULL;
 
     char *dest_parent = heap_alloc(FILE_MAX_PATH - FILE_MAX_NAME);
     char *dest_basename = heap_alloc(FILE_MAX_NAME);
@@ -445,15 +442,6 @@ static int command_copyfile(int argc, char *argv[]) {
     file_node_t dest_node;
     file_node(dest, &dest_node);
 
-    size_t data_size = (size_t) src_node.size + 1;
-    data = heap_alloc(data_size);
-    if (!data) {
-        term_write("Out of memory!\n");
-        exit = 1;
-        goto cleanup;
-    }
-    file_read(src, data, data_size);
-
     if (dest) {
         if ((dest_node.flags & FILE_FOLDER)) {
             file_create(dest, src_node.name);
@@ -461,7 +449,9 @@ static int command_copyfile(int argc, char *argv[]) {
             file_node(dest, &dest_node);
         }
 
+        char *data = file_read(src);
         file_write(dest, data, src_node.size);
+        heap_free(data);
     } else {
         if (strlen(dest_basename) > FILE_MAX_NAME) {
             term_write("File name is too long!\n");
@@ -473,11 +463,12 @@ static int command_copyfile(int argc, char *argv[]) {
         dest = file_get(dest_parent_node, dest_basename);
         file_node(dest, &dest_node);
 
+        char *data = file_read(src);
         file_write(dest, data, src_node.size);
+        heap_free(data);
     }
 
 cleanup:
-    heap_free(data);
     heap_free(dest_parent);
     heap_free(dest_basename);
 
@@ -576,14 +567,7 @@ static int command_copyfolder(int argc, char *argv[]) {
         file_create(dest, child_node.name);
 
         uint32_t dest_child = file_get(dest, child_node.name);
-        size_t data_size = (size_t) child_node.size + 1;
-        char *data = heap_alloc(data_size);
-        if (!data) {
-            term_write("Out of memory!\n");
-            exit = 1;
-            break;
-        }
-        file_read(child, data, data_size);
+        char *data = file_read(child);
         file_write(dest_child, data, child_node.size);
         heap_free(data);
 
@@ -728,14 +712,10 @@ static int command_printfile(int argc, char *argv[]) {
         return 1;
     }
 
-    size_t content_size = (size_t) file.size + 1;
-    char *content = heap_alloc(content_size);
-    if (!content) return 1;
+    char *file_content = file_read(file_sector);
+    term_write(file_content);
 
-    file_read(file_sector, content, content_size);
-    term_write(content);
-    heap_free(content);
-
+    heap_free(file_content);
     return 0;
 }
 
@@ -804,8 +784,7 @@ static int command_diskinfo(int argc, char *argv[]) {
     char buffer[64];
 
     uint8_t ata_id[512];
-    if (ata_identify(file_port, ata_id)) {
-        uint16_t *w = (uint16_t*) ata_id;
+    if (ata_identify(file_port, file_drive, ata_id)) {
         drive_t drive;
         file_drive_spec(&drive);
 
@@ -824,7 +803,7 @@ static int command_diskinfo(int argc, char *argv[]) {
         term_write(drive.model);
         term_write("\n");
 
-        uint32_t sectors = (uint32_t)w[60] | ((uint32_t)w[61] << 16);
+        uint32_t sectors = ata_count_sectors((uint16_t*)ata_id);
         char disk_total[16];
         unit_get_size(sectors * 512, disk_total);
         strfmt(buffer, "SECTORS = %d (%s)\n", sectors, disk_total);
@@ -865,20 +844,13 @@ static int command_viewimage(int argc, char *argv[]) {
         return 1;
     }
 
-    size_t content_size = (size_t) file.size + 1;
-    char *content = heap_alloc(content_size);
-    if (!content) return 1;
-
-    file_read(file_sector, content, content_size);
+    char *content = file_read(file_sector);
     image_t *image = image_png(content, file.size);
-    heap_free(content);
-
-    if (!image)
-        return 1;
 
     screen_draw_rgba(image->data, image->size, 0, term_y + (FONT_HEIGHT * screen_scale), image->width, image->height, 0);
     term_y += image->height + (FONT_HEIGHT * screen_scale);
 
+    heap_free(content);
     image_free(image);
     return 0;
 }
@@ -905,47 +877,32 @@ static int command_playaudio(int argc, char *argv[]) {
         return 1;
     }
 
-    size_t mp3_buffer_size = (size_t) file.size + 1;
-    uint8_t *mp3_buff = heap_alloc(mp3_buffer_size);
-    if (!mp3_buff) return 1;
-
-    uint8_t *mp3_data = mp3_buff;
-    file_read(file_sector, (char*) mp3_buff, mp3_buffer_size);
+    uint8_t *mp3_data = (uint8_t*)file_read(file_sector);
     uint32_t mp3_size = file.size;
 
-    mp3dec_t *decoder = heap_alloc(sizeof(mp3dec_t));
-    mp3dec_init(decoder);
-
-    size_t pcm_size = mp3_size * 12;
-    int16_t *pcm_buff = heap_alloc(pcm_size);
-    uint32_t pcm_total = 0;
+    mp3dec_t decoder;
+    mp3dec_init(&decoder);
 
     mp3dec_frame_info_t info;
     int16_t *frame_buf = heap_alloc(MINIMP3_MAX_SAMPLES_PER_FRAME * sizeof(int16_t));
 
+    int set_rate = 0;
     while (mp3_size > 0) {
-        int samples = mp3dec_decode_frame(decoder, mp3_data, mp3_size, frame_buf, &info);
+        int samples = mp3dec_decode_frame(&decoder, mp3_data, mp3_size, frame_buf, &info);
         if (samples == 0 || info.frame_bytes == 0) break;
 
-        uint32_t count = samples * info.channels;
-
-        if (pcm_total + count > pcm_size) {
-            int16_t *new_pcm = heap_realloc(pcm_buff, (pcm_size *= 2) * sizeof(*pcm_buff));
-            if (!new_pcm)
-                break;
-            pcm_buff = new_pcm;
+        if (!set_rate) {
+            sound_set_rate(info.hz);
+            set_rate = 1;
         }
-        memcpy(pcm_buff + pcm_total, frame_buf, count * 2);
-        pcm_total += count;
+
+        sound_play_pcm(frame_buf, samples * info.channels);
 
         mp3_data += info.frame_bytes;
         mp3_size -= info.frame_bytes;
     }
 
-    heap_free(mp3_buff);
     heap_free(frame_buf);
-    heap_free(decoder);
-    sound_play_pcm(pcm_buff, pcm_total);
     return 0;
 }
 
@@ -1045,74 +1002,6 @@ static int command_exit(int argc, char *argv[]) {
     return 0;
 }
 
-static int command_exec(int argc, char *argv[]) {
-    if (nodisk()) return 1;
-
-    if (argc < 1) {
-        term_write("Usage: exec <path>");
-        return 1;
-    }
-
-    uint32_t file_sector = file_get_node(argv[0]);
-    if (!file_sector) {
-        term_write("Not found!");
-        return 1;
-    }
-
-    file_node_t file;
-    file_node(file_sector, &file);
-
-    if (!(file.flags & FILE_DATA)) {
-        term_write("Not a file!");
-        return 1;
-    }
-
-    uint32_t table[1024] __attribute__((aligned(4096)));
-
-    if (file.size < sizeof(exec_t)) {
-        term_write("Not an executable.");
-        return 1;
-    }
-
-    size_t buf_size = (size_t) file.size + 1;
-    char *buf = heap_alloc(buf_size);
-    if (!buf) return 1;
-
-    file_read(file_sector, buf, buf_size);
-
-    exec_t exec;
-    memcpy(&exec, buf, sizeof(exec_t));
-
-    if (exec.magic != EXEC_MAGIC) {
-        term_write("Not an executable.");
-        heap_free(buf);
-        return 1;
-    }
-
-    uint8_t *content = heap_alloc_aligned(file.size, 4096);
-    if (!content) {
-        heap_free(buf);
-        return 1;
-    }
-    memset(content, 0, file.size);
-    memcpy(content, buf, file.size);
-    heap_free(buf);
-
-    int prev = keyboard_mode;
-    keyboard_mode = KEYBOARD_MODE_PROG;
-
-    page_map_virtual(EXEC_BASE, (uint32_t)content, table);
-
-    __asm__ volatile("sti");
-    int ret = exec_call(exec.entry);
-    __asm__ volatile("cli");
-
-    keyboard_mode = prev;
-    page_unmap(EXEC_BASE);
-    heap_free_aligned(content);
-    return ret;
-}
-
 typedef int (*command_t)(int, char**);
 typedef struct {
     const char *name;
@@ -1154,7 +1043,6 @@ static commands_t commands[] = {
     { "meminfo", command_meminfo },
     { "desktop", command_desktop },
     { "exit", command_exit },
-    { "exec", command_exec },
 };
 
 int command_handle(char *command, int printprompt) {
