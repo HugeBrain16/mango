@@ -13,13 +13,15 @@ void syscall_handle(int_frame_t *frame) {
             break;
         case CALL_FILE_WRITE:
         {
-            int r = file_write((uint32_t)frame->ebx, (const char*)frame->ecx, (size_t)frame->edx);
+            file_pointer_t ptr = {.lba = (uint32_t)frame->ebx, .offset = (uint8_t)frame->ecx};
+            int r = file_write(&ptr, (const char*)frame->edx, (size_t)frame->esi);
             frame->eax = (uint32_t)r;
             break;
         }
         case CALL_FILE_READ:
         {
-            int r = file_read((uint32_t)frame->ebx, (char*)frame->ecx, (size_t)frame->edx);
+            file_pointer_t ptr = {.lba = (uint32_t)frame->ebx, .offset = (uint8_t)frame->ecx};
+            int r = file_read(&ptr, (char*)frame->edx, (size_t)frame->esi);
             frame->eax = (uint32_t)r;
             break;
         }

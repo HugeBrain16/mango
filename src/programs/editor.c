@@ -220,9 +220,11 @@ void edit_init(file_pointer_t file) {
     edit_saveas = 0;
 
     edit_node = file;
-    if (!FILE_NULL(file))
-        edit_buffer = file_read(&file);
-    else {
+    if (!FILE_NULL(file)) {
+        file_node_t node;
+        file_node(&file, &node);
+        file_read(&file, edit_buffer, node.size);
+    } else {
         edit_buffer = heap_alloc(1);
         memset(edit_buffer, 0, 1);
     }

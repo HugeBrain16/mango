@@ -38,7 +38,15 @@ int config_has(const char *path, const char *name) {
 	if (!file_is_ready() || !file_path_isfile(path)) return 0;
 
 	file_pointer_t node = file_get_node(path);
-	char *buffer = file_read(&node);
+	if (FILE_NULL(node))
+		return 0;
+
+	file_node_t file;
+	file_node(&node, &file);
+
+	char *buffer = heap_alloc(file.size);
+	file_read(&node, buffer, file.size);
+
 	list_t *lines = readlines(buffer);
 	for (size_t i = 0; i < lines->size; i++) {
 		string_t *line = (string_t*) list_get(lines, i);
@@ -68,7 +76,15 @@ char *config_get(const char *path, const char *name) {
 	if (!file_is_ready() || !file_path_isfile(path)) return NULL;
 
 	file_pointer_t node = file_get_node(path);
-	char *buffer = file_read(&node);
+	if (FILE_NULL(node))
+		return 0;
+
+	file_node_t file;
+	file_node(&node, &file);
+
+	char *buffer = heap_alloc(file.size);
+	file_read(&node, buffer, file.size);
+
 	list_t *lines = readlines(buffer);
 	for (size_t i = 0; i < lines->size; i++) {
 		string_t *line = (string_t*) list_get(lines, i);

@@ -250,31 +250,34 @@ int file_write(file_pointer_t *pointer, const char *data, size_t size) {
     return 1;
 }
 
-char *file_read(file_pointer_t *pointer) {
+int file_read(file_pointer_t *pointer, char *buffer, size_t count) {
+    if (!buffer || count == 0)
+        return 0;
+
     file_node_t file;
     file_node(pointer, &file);
 
     size_t offset = 0;
-    char *buffer = heap_alloc(file.size + 1);
-    if (!buffer)
-        return NULL;
-    buffer[file.size] = '\0';
+    size_t limit = file.size;
+    if (limit > count)
+        limit = count;
 
     uint32_t current = file.first_block;
-    while (current && offset < file.size) {
+    while (current && offset < limit) {
         file_data_t block;
         file_data(current, &block);
 
-        size_t remaining = file.size - offset;
-        size_t size = remaining < sizeof(block.data) ? remaining : sizeof(block.data);
+        size_t chunk = limit - offset;
+        if (chunk > sizeof(block.data))
+            chunk = sizeof(block.data);
 
-        memcpy(buffer + offset, block.data, size);
-        offset += size;
+        memcpy(buffer + offset, block.data, chunk);
+        offset += chunk;
 
         current = block.next;
     }
 
-    return buffer;
+    return offset;
 }
 
 int file_split_path(const char *path, char *out_parent, char *out_name) {

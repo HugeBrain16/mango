@@ -5,6 +5,11 @@
 #include <stddef.h>
 #include <_syscall.h>
 
+typedef struct {
+    uint8_t offset;
+    uint32_t lba;
+} file_pointer_t;
+
 static inline void serial_write(const char *msg) {
     asm volatile("int $0x30" ::
         "a"(CALL_SERIAL_WRITE),
@@ -12,27 +17,29 @@ static inline void serial_write(const char *msg) {
     : "memory");
 }
 
-static inline int file_write(uint32_t file, const char *data, size_t size) {
+static inline int file_write(file_pointer_t *ptr, const char *data, size_t size) {
     uint32_t r;
 
     asm volatile("int $0x30" : "=a"(r) :
         "a"(CALL_FILE_WRITE),
-        "b"(file),
-        "c"(data), 
-        "d"(size)
+        "b"(ptr->lba),
+        "c"((uint32_t)ptr->offset),
+        "d"(data),
+        "S"(size)
     : "memory");
 
     return r;
 }
 
-static inline int file_read(uint32_t file, char *data, size_t size) {
+static inline int file_read(file_pointer_t *ptr, char *data, size_t size) {
     uint32_t r;
 
     asm volatile("int $0x30" : "=a"(r) :
         "a"(CALL_FILE_READ),
-        "b"(file),
-        "c"(data), 
-        "d"(size)
+        "b"(ptr->lba),
+        "c"((uint32_t)ptr->offset), 
+        "d"(data),
+        "S"(size)
     : "memory");
 
     return r;

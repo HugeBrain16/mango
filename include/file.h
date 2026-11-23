@@ -112,7 +112,7 @@ extern int file_sector_alloc_node(file_pointer_t *pointer);
 extern uint32_t file_sector_alloc_data();
 
 extern int file_write(file_pointer_t *pointer, const char *data, size_t size);
-extern char *file_read(file_pointer_t *pointer);
+extern int file_read(file_pointer_t *pointer, char *buffer, size_t count);
 
 extern int file_path_isfile(const char *path);
 extern int file_path_isfolder(const char *path);

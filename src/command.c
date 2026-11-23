@@ -449,7 +449,8 @@ static int command_copyfile(int argc, char *argv[]) {
             file_node(&dest, &dest_node);
         }
 
-        char *data = file_read(&src);
+        char *data = heap_alloc(src_node.size);
+        file_read(&src, data, src_node.size);
         file_write(&dest, data, src_node.size);
         heap_free(data);
     } else {
@@ -463,7 +464,8 @@ static int command_copyfile(int argc, char *argv[]) {
         dest = file_get(&dest_parent_node, dest_basename);
         file_node(&dest, &dest_node);
 
-        char *data = file_read(&src);
+        char *data = heap_alloc(src_node.size);
+        file_read(&src, data, src_node.size);
         file_write(&dest, data, src_node.size);
         heap_free(data);
     }
@@ -567,7 +569,8 @@ static int command_copyfolder(int argc, char *argv[]) {
         file_create(&dest, child_node.name);
 
         file_pointer_t dest_child = file_get(&dest, child_node.name);
-        char *data = file_read(&child);
+        char *data = heap_alloc(child_node.size);
+        file_read(&child, data, child_node.size);
         file_write(&dest_child, data, child_node.size);
         heap_free(data);
 
@@ -714,7 +717,8 @@ static int command_printfile(int argc, char *argv[]) {
         return 1;
     }
 
-    char *file_content = file_read(&target);
+    char *file_content = heap_alloc(file.size);
+    file_read(&target, file_content, file.size);
     term_write(file_content);
 
     heap_free(file_content);
@@ -846,7 +850,8 @@ static int command_viewimage(int argc, char *argv[]) {
         return 1;
     }
 
-    char *content = file_read(&target);
+    char *content = heap_alloc(file.size);
+    file_read(&target, content, file.size);
     image_t *image = image_png(content, file.size);
 
     screen_draw_rgba(image->data, image->size, 0, term_y + (FONT_HEIGHT * screen_scale), image->width, image->height, 0);
@@ -879,7 +884,8 @@ static int command_playaudio(int argc, char *argv[]) {
         return 1;
     }
 
-    uint8_t *mp3_data = (uint8_t*)file_read(&target);
+    uint8_t *mp3_data = heap_alloc(file.size);
+    file_read(&target, (char*)mp3_data, file.size);
     uint32_t mp3_size = file.size;
 
     mp3dec_t decoder;
