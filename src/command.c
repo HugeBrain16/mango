@@ -21,6 +21,8 @@
 #include "desktop.h"
 #include "media.h"
 #include "modules.h"
+#include "exec.h"
+#include "paging.h"
 #include <external/spng/spng.h>
 
 #define MINIMP3_NO_SIMD
@@ -1036,6 +1038,74 @@ static int command_fsinfo(int argc, char *argv[]) {
     return 0;
 }
 
+static int command_exec(int argc, char *argv[]) {
+    if (nodisk()) return 1;
+
+    if (argc < 1) {
+        term_write("Usage: exec <path>");
+        return 1;
+    }
+
+    file_pointer_t pointer = file_get_node(argv[0]);
+    if (FILE_NULL(pointer)) {
+        term_write("Not found!");
+        return 1;
+    }
+
+    file_node_t file;
+    file_node(&pointer, &file);
+
+    if (!(file.flags & FILE_DATA)) {
+        term_write("Not a file!");
+        return 1;
+    }
+
+    uint32_t table[1024] __attribute__((aligned(4096)));
+
+    if (file.size < sizeof(exec_t)) {
+        term_write("Not an executable.");
+        return 1;
+    }
+
+    size_t buf_size = (size_t) file.size;
+    char *buf = heap_alloc(buf_size);
+    if (!buf) return 1;
+
+    file_read(&pointer, buf, buf_size);
+
+    exec_t exec;
+    memcpy(&exec, buf, sizeof(exec_t));
+
+    if (exec.magic != EXEC_MAGIC) {
+        term_write("Not an executable.");
+        heap_free(buf);
+        return 1;
+    }
+
+    uint8_t *content = heap_alloc_aligned(file.size, 4096);
+    if (!content) {
+        heap_free(buf);
+        return 1;
+    }
+    memset(content, 0, file.size);
+    memcpy(content, buf, file.size);
+    heap_free(buf);
+
+    int prev = keyboard_mode;
+    keyboard_mode = KEYBOARD_MODE_PROG;
+
+    page_map_virtual(EXEC_BASE, (uint32_t)content, table);
+
+    __asm__ volatile("sti");
+    int ret = exec_call(exec.entry);
+    __asm__ volatile("cli");
+
+    keyboard_mode = prev;
+    page_unmap(EXEC_BASE);
+    heap_free_aligned(content);
+    return ret;
+}
+
 typedef int (*command_t)(int, char**);
 typedef struct {
     const char *name;
@@ -1078,6 +1148,7 @@ static commands_t commands[] = {
     { "meminfo", command_meminfo },
     { "desktop", command_desktop },
     { "exit", command_exit },
+    { "exec", command_exec },
 };
 
 int command_handle(char *command, int printprompt) {
