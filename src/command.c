@@ -23,6 +23,7 @@
 #include "modules.h"
 #include "exec.h"
 #include "paging.h"
+#include "syscall.h"
 #include <external/spng/spng.h>
 
 #define MINIMP3_NO_SIMD
@@ -1060,8 +1061,6 @@ static int command_exec(int argc, char *argv[]) {
         return 1;
     }
 
-    uint32_t table[1024] __attribute__((aligned(4096)));
-
     if (file.size < sizeof(exec_t)) {
         term_write("Not an executable.");
         return 1;
@@ -1081,9 +1080,15 @@ static int command_exec(int argc, char *argv[]) {
         heap_free(buf);
         return 1;
     }
+    if (exec.version_major != SYSCALL_MAJOR) {
+        term_write("Executable version mismatch.");
+        heap_free(buf);
+        return 1;
+    }
 
     uint8_t *content = heap_alloc_aligned(file.size, 4096);
     if (!content) {
+        term_write("Not enough memory for loading program.");
         heap_free(buf);
         return 1;
     }
@@ -1094,6 +1099,13 @@ static int command_exec(int argc, char *argv[]) {
     int prev = keyboard_mode;
     keyboard_mode = KEYBOARD_MODE_PROG;
 
+    uint32_t *table = heap_alloc_aligned(4096, 4096);
+    if (!table) {
+        term_write("Not enough memory for table alloc");
+        heap_free(buf);
+        return 1;
+    }
+
     page_map_virtual(EXEC_BASE, (uint32_t)content, table);
 
     __asm__ volatile("sti");
@@ -1103,6 +1115,7 @@ static int command_exec(int argc, char *argv[]) {
     keyboard_mode = prev;
     page_unmap(EXEC_BASE);
     heap_free_aligned(content);
+    heap_free_aligned(table);
     return ret;
 }
 

@@ -9,6 +9,8 @@
 typedef struct {
     uint32_t magic;
     uint32_t entry;
+    uint16_t version_major;
+    uint16_t version_minor;
 } exec_t;
 
 extern uint8_t exec_key;

@@ -52,7 +52,8 @@ if [[ -v PROGRAM ]]; then
     OUT="$PROGRAM"
 fi
 
-$CC -T dev/linker.ld -o $DIR/$OUT.bin -nostdlib $CFLAGS -Wl,--gc-sections -Wl,--no-warn-rwx-segments $OBJECTS
+$CC -E -P -x c -Idev dev/linker.ld -o $DIR/linker.ld
+$CC -T $DIR/linker.ld -o $DIR/$OUT.bin -nostdlib $CFLAGS -Wl,--gc-sections -Wl,--no-warn-rwx-segments $OBJECTS
 
 if [[ $? -ne 0 ]]; then
     exit 1

@@ -1,6 +1,9 @@
 #ifndef SYSCALL_H
 #define SYSCALL_H
 
+#define SYSCALL_MAJOR 1
+#define SYSCALL_MINOR 0
+
 #include "idt.h"
 #include "_syscall.h"
 
